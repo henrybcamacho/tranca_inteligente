@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitoramento da tranca</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      color: white;
+      background-color: #20264b;
+    }
+
+    .tela {
+      display: none;
+      min-height: 100vh;
+    }
+
+    .tela.ativa {
+      display: flex;
+    }
+
+    .menu {
+      width: 220px;
+      padding: 24px;
+      background-color: #535d73;
+    }
+
+    .menu p {
+      margin: 20px 0;
+    }
+
+    button {
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    .botao-menu,
+    .botao-voltar {
+      border: 0;
+      padding: 0;
+      color: white;
+      background: none;
+      text-align: left;
+    }
+
+    .conteudo {
+      flex: 1;
+      padding: 24px;
+    }
+
+    h1 {
+      margin: 0 0 20px;
+      font-size: 28px;
+      font-weight: normal;
+    }
+
+    .historico {
+      min-height: 400px;
+      padding: 14px;
+      background-color: #535d73;
+    }
+
+    .evento {
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 8px;
+      padding: 12px;
+      background-color: #75809a;
+      font-size: 18px;
+    }
+
+    .configuracoes {
+      flex: 1;
+      display: flex;
+      gap: 40px;
+      padding: 24px;
+    }
+
+    .dados-usuario {
+      width: 300px;
+      padding: 24px;
+      background-color: #535d73;
+    }
+
+    .avatar {
+      position: relative;
+      width: 100px;
+      height: 100px;
+      margin: 0 auto 30px;
+      border-radius: 50%;
+      background-color: #aaa;
+    }
+
+    .avatar::before {
+      content: "";
+      position: absolute;
+      top: 20px;
+      left: 35px;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background-color: #ddd;
+    }
+
+    .avatar::after {
+      content: "";
+      position: absolute;
+      bottom: 12px;
+      left: 20px;
+      width: 60px;
+      height: 30px;
+      border-radius: 50% 50% 40% 40%;
+      background-color: #ddd;
+    }
+
+    .dados-usuario input {
+      display: block;
+      width: 100%;
+      margin: 20px 0;
+      padding: 10px;
+      border: 0;
+      font-size: 16px;
+    }
+
+    .senha {
+      padding: 140px 20px 20px;
+      font-size: 22px;
+    }
+
+    .senha button {
+      display: block;
+      margin: 24px auto;
+      padding: 8px 16px;
+    }
+
+    #resultadoSenha {
+      font-size: 16px;
+      text-align: center;
+    }
+
+    @media (max-width: 700px) {
+      .menu {
+        width: 150px;
+        padding: 16px;
+      }
+
+      .configuracoes {
+        flex-direction: column;
+      }
+
+      .dados-usuario {
+        width: 100%;
+      }
+
+      .senha {
+        padding: 20px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <section id="tela-status" class="tela ativa">
+    <aside class="menu">
+      <p>Usuario</p>
+
+      <button
+        class="botao-menu"
+        onclick="mostrarTela('tela-configuracoes')">
+        Configuracoes
+      </button>
+    </aside>
+
+    <main class="conteudo">
+      <h1>Status da tranca</h1>
+      <section id="historico" class="historico"></section>
+    </main>
+  </section>
+
+  <section id="tela-configuracoes" class="tela">
+    <main class="configuracoes">
+      <section class="dados-usuario">
+        <button class="botao-voltar" onclick="mostrarTela('tela-status')">
+          Voltar
+        </button>
+
+        <div class="avatar"></div>
+
+        <input type="text" placeholder="nome">
+        <input type="email" placeholder="email">
+
+        <input
+          id="novaSenha"
+          type="password"
+          inputmode="numeric"
+          maxlength="4"
+          placeholder="nova senha da tranca">
+      </section>
+
+      <section class="senha">
+        <p id="senhaAtual">Senha da tranca: 1234</p>
+
+        <button type="button" onclick="trocarSenha()">
+          Trocar senha
+        </button>
+
+        <p id="resultadoSenha"></p>
+      </section>
+    </main>
+  </section>
+
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+  <script>
+    function mostrarTela(idTela) {
+      document.querySelectorAll(".tela").forEach(function (tela) {
+        tela.classList.remove("ativa");
+      });
+
+      document.getElementById(idTela).classList.add("ativa");
+    }
+
+    const broker = "wss://test.mosquitto.org:8081/mqtt";
+    const topicoStatus = "tranca/status";
+    const topicoEvento = "tranca/evento";
+    const topicoNovaSenha = "tranca/senha/nova";
+
+    const client = mqtt.connect(broker);
+    let senhaEnviada = "";
+
+    client.on("connect", function () {
+      console.log("Conectado ao broker MQTT");
+
+      client.subscribe(topicoStatus);
+      client.subscribe(topicoEvento);
+    });
+
+    function trocarSenha() {
+      const campoSenha = document.getElementById("novaSenha");
+      const resultado = document.getElementById("resultadoSenha");
+      const novaSenha = campoSenha.value.trim();
+
+      if (!/^[0-9]{4}$/.test(novaSenha)) {
+        resultado.textContent = "Digite uma senha de 4 numeros.";
+        return;
+      }
+
+      if (!client.connected) {
+        resultado.textContent = "A pagina ainda nao conectou ao MQTT.";
+        return;
+      }
+
+      senhaEnviada = novaSenha;
+      client.publish(topicoNovaSenha, novaSenha);
+      resultado.textContent = "Pedido enviado. Aguardando o ESP32...";
+    }
+
+    client.on("message", function (topicoRecebido, payload) {
+      const mensagem = payload.toString().trim();
+
+      if (
+        topicoRecebido === topicoEvento &&
+        (mensagem === "SENHA_ALTERADA" || mensagem === "SENHA_INVALIDA")
+      ) {
+        const resultado = document.getElementById("resultadoSenha");
+
+        if (mensagem === "SENHA_ALTERADA") {
+          document.getElementById("senhaAtual").textContent =
+            "Senha da tranca: " + senhaEnviada;
+          resultado.textContent = "Senha alterada com sucesso.";
+          document.getElementById("novaSenha").value = "";
+        } else {
+          resultado.textContent = "O ESP32 recusou a senha.";
+        }
+
+        return;
+      }
+
+      let textoEvento = "";
+
+      if (topicoRecebido === topicoStatus) {
+        if (mensagem === "ABERTA") {
+          textoEvento = "Porta foi destrancada";
+        } else if (mensagem === "FECHADA") {
+          textoEvento = "Porta foi trancada";
+        }
+      }
+
+      if (topicoRecebido === topicoEvento) {
+        if (mensagem === "ACESSO_LIBERADO") {
+          textoEvento = "Acesso liberado";
+        } else if (mensagem === "ACESSO_NEGADO") {
+          textoEvento = "Acesso negado";
+        }
+      }
+
+      if (textoEvento === "") {
+        return;
+      }
+
+      const hora = new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+
+      const evento = document.createElement("div");
+      evento.className = "evento";
+
+      const texto = document.createElement("span");
+      texto.textContent = textoEvento;
+
+      const horario = document.createElement("span");
+      horario.textContent = hora;
+
+      evento.appendChild(texto);
+      evento.appendChild(horario);
+
+      document.getElementById("historico").prepend(evento);
+    });
+
+    client.on("error", function (erro) {
+      console.log("Erro na conexao MQTT:", erro);
+    });
+  </script>
+</body>
+</html>
